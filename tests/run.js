@@ -455,24 +455,39 @@ test("shortcuts need the keybindings list", () => {
     eq(feed(d, [{ kind: "keybindings", open: true }, hypr("openlayer>>omarchy-menu")]), ticks(["open"]));
 });
 
-test("layouts: scrolling, floating, a window minimized and back, then tiling again", () => {
+test("layouts: floating, a window minimized and back, scrolling, then tiling again", () => {
     const d = D.create("layouts");
     const layout = mode => ({ kind: "layout", mode });
     eq(feed(d, [layout("dwindle")]), [], "where it began");
-    eq(feed(d, [layout("scrolling"), layout("floating")]), ticks(["scrolling", "floating"]));
+    eq(feed(d, [layout("floating")]), ticks(["floating"]));
     eq(feed(d, [hypr("movewindowv2>>t1,-98,special:minimized")]), [], "minimized");
     eq(feed(d, [hypr("movewindowv2>>t1,1,1")]), ticks(["minimize"]), "back from the dock");
+    eq(feed(d, [layout("scrolling")]), ticks(["scrolling"]));
     ok(!d.complete());
     eq(feed(d, [layout("dwindle")]), ticks(["back"]));
     ok(d.complete());
     eq(d.layouts(), { start: "dwindle", mode: "dwindle" });
 });
 
+test("layouts: no minimize to ask for when the dock is off", () => {
+    const d = D.create("layouts", { dock: false });
+    const layout = mode => ({ kind: "layout", mode });
+    feed(d, [layout("dwindle"), layout("floating"), layout("scrolling")]);
+    ok(!d.complete());
+    feed(d, [layout("dwindle")]);
+    ok(d.complete(), "floating, scrolling and back are the whole step");
+    const step = MANIFEST.steps.find(s => s.id === "layouts");
+    eq(U.stepSubtasks(step, "off").map(t => t.id), ["floating", "scrolling", "back"]);
+    eq(U.stepSubtasks(step, "hidden").map(t => t.id), ["floating", "minimize", "scrolling", "back"]);
+    eq(argvs(U.doItPlan("layouts", { ticked: { floating: true }, home: 7, layout: { start: "dwindle", mode: "floating", dock: false } })).length,
+       2, "straight on to scrolling");
+});
+
 test("layouts: leaving the starting layout again undoes back", () => {
     const d = D.create("layouts");
     const layout = mode => ({ kind: "layout", mode });
-    feed(d, [layout("dwindle"), layout("scrolling"), layout("dwindle")]);
-    eq(feed(d, [layout("floating")]), ticks(["floating"]).concat([{ subtask: "back", ticked: false }]));
+    feed(d, [layout("dwindle"), layout("floating"), layout("dwindle")]);
+    eq(feed(d, [layout("scrolling")]), ticks(["scrolling"]).concat([{ subtask: "back", ticked: false }]));
     eq(feed(d, [hypr("movewindowv2>>t1,2,2")]), [], "a plain move is not a minimize");
 });
 
@@ -695,7 +710,8 @@ test("welcome checklist: Wi-Fi, update, keybindings, in that order", () => {
 
 test("welcome checklist: Wi-Fi", () => {
     eq(row({ online: true, ssid: "Home" }, "wifi"),
-       { id: "wifi", done: true, icon: "\u{F05A9}", iconFont: "", title: "Connected to Home", detail: "", action: "" });
+       { id: "wifi", done: true, icon: "\u{F05A9}", iconFont: "", title: "Connected to Home", detail: "", action: "",
+         clickable: true, keys: "Super + Ctrl + N" }, "the row opens the network panel, and shows Omarchy's key for it");
     eq(row({ online: true }, "wifi").title, "Connected to the internet", "wired has no SSID");
     const off = row({ online: false }, "wifi");
     ok(!off.done && off.action === "Connect" && off.keys === "Super + Ctrl + N");
@@ -725,7 +741,8 @@ test("welcome checklist: the agent row offers the picker once online", () => {
     eq(rows(Object.assign({ agent: "" }, base)).map(r => r.id), ["wifi", "update", "agent", "keys"]);
     const pick = row(Object.assign({ agent: "" }, base), "agent");
     eq([pick.done, pick.title, pick.detail], [false, "Pick your coding agent", ""]);
-    eq([pick.action, pick.clickable, pick.key, pick.keys], ["", true, "A", "A"], "the whole row opens the picker, and so does A");
+    eq([pick.action, pick.clickable, pick.key, pick.keys], ["", true, undefined, "Super + Ctrl + X"],
+       "the whole row opens the panel, and shows Omarchy's key for it");
     eq(rows({ online: false, agent: "" }).map(r => r.id), ["wifi", "keys"], "choosing installs, so it waits for the network");
     eq(rows(Object.assign({ agent: null }, base)).map(r => r.id), ["wifi", "update", "keys"], "an Omarchy without agents");
     eq(rows(base).map(r => r.id), ["wifi", "update", "keys"], "not read yet");
@@ -733,8 +750,20 @@ test("welcome checklist: the agent row offers the picker once online", () => {
 
 test("welcome checklist: a chosen agent shows by name, online or not", () => {
     const set = row({ online: false, agent: "claude", agentName: "Claude" }, "agent");
-    eq([set.done, set.action, set.title], [true, "", "Your coding agent is Claude"]);
+    eq([set.done, set.action, set.title], [true, "", "Your coding agent is Claude"], "no changing it offline");
+    const online = row({ online: true, agent: "claude", agentName: "Claude", agentVersion: "2.1.3" }, "agent");
+    eq([online.done, online.action, online.clickable, online.key, online.keys, online.version],
+       [true, "", true, undefined, "Super + Ctrl + X", "v2.1.3"], "the whole row opens the panel again");
+    eq([set.clickable, set.keys], [false, ""]);
+    eq(set.version, "", "no version until it is read");
     eq(row({ online: true, agent: "pi" }, "agent").title, "Your coding agent is pi", "the id when the name is unknown");
+});
+
+test("welcome checklist: the up-to-date row shows Omarchy's version", () => {
+    eq(row({ online: true, update: "current", version: "4.6.0" }, "update").version, "v4.6.0");
+    eq(row({ online: true, update: "current", version: "dev (abc1234)" }, "update").version, "dev (abc1234)");
+    eq(row({ online: true, update: "current" }, "update").version, "");
+    eq(row({ online: true, update: "available", version: "4.6.0" }, "update").version, undefined);
 });
 
 test("welcome checklist: a row's key presses its button", () => {
@@ -750,10 +779,13 @@ test("Omi cheers a chosen agent", () => {
 });
 
 test("the agent's stepped-aside line follows the pick", () => {
-    ok(/^Pick the agent/.test(U.agentAwayLine({ agent: "", menuOpen: true })));
-    eq(U.agentAwayLine({ agent: "", busy: true }), "Your agent is setting up in the terminal. Close it when you're done and I'll be back.");
-    eq(U.agentAwayLine({ agent: "claude", agentName: "Claude", busy: true }), "Claude is setting up in the terminal. Close it when you're done and I'll be back.");
-    eq(U.agentAwayLine({ agent: "claude", agentName: "Claude" }), "Claude is your agent now. Say hello, then come back to the checklist.");
+    ok(/^Add the agent/.test(U.agentAwayLine({ agent: "", menuOpen: true })));
+    ok(/^Pick the agent/.test(U.agentAwayLine({ agent: "claude", menuOpen: true })), "changing it");
+    eq(U.agentAwayLine({ agent: "", busy: true }), "Your agent is setting up. I'll be back when it's done.");
+    eq(U.agentAwayLine({ agent: "claude", agentName: "Claude Code", busy: true }), "Claude Code is setting up. I'll be back when it's done.");
+    eq(U.agentAwayLine({ agent: "claude", agentName: "Claude Code" }), "Claude Code is your agent now.");
+    eq([U.agentName("claude"), U.agentName("local"), U.agentName("brand-new"), U.agentName("")],
+       ["Claude Code", "a local model", "brand-new", ""], "by name, or the id for one it doesn't know");
     eq(U.cardOmi({ away: "agent" }), "peek");
 });
 
@@ -812,16 +844,16 @@ test("do it for me: layouts cycles, minimizes, and comes back", () => {
     const focus = "hyprctl dispatch hl.dsp.focus({ workspace = '7' })";
     const toggle = "omarchy-hyprland-workspace-layout-toggle";
     eq(argvs(U.doItPlan("layouts", { ticked: {}, home: 7, layout: { start: "dwindle", mode: "dwindle" } })), [focus, toggle]);
-    eq(argvs(U.doItPlan("layouts", { ticked: { scrolling: true }, home: 7, layout: { start: "dwindle", mode: "dwindle" } })),
-       [focus, toggle, toggle], "floating is two presses from tiling");
-    eq(argvs(U.doItPlan("layouts", { ticked: { scrolling: true, floating: true }, windows: { terminal: "t1" }, home: 7,
+    eq(argvs(U.doItPlan("layouts", { ticked: { floating: true, minimize: true }, home: 7, layout: { start: "dwindle", mode: "dwindle" } })),
+       [focus, toggle, toggle], "scrolling is two presses from tiling");
+    eq(argvs(U.doItPlan("layouts", { ticked: { floating: true }, windows: { terminal: "t1" }, home: 7,
                                       layout: { start: "dwindle", mode: "floating" } })),
        [focus, "omarchy-hyprland-window-minimize 0xt1",
         "hyprctl dispatch hl.dsp.window.move({ workspace = '7', window = 'address:0xt1' })",
         "hyprctl dispatch hl.dsp.focus({ window = 'address:0xt1' })"], "minimized and brought back, as the dock does");
-    eq(U.doItPlan("layouts", { ticked: { scrolling: true, floating: true }, windows: {} }), { special: "skip" });
+    eq(U.doItPlan("layouts", { ticked: { floating: true }, windows: {} }), { special: "skip" });
     eq(argvs(U.doItPlan("layouts", { ticked: { scrolling: true, floating: true, minimize: true }, home: 7,
-                                      layout: { start: "dwindle", mode: "floating" } })), [focus, toggle], "back to tiling");
+                                      layout: { start: "dwindle", mode: "scrolling" } })), [focus, toggle], "back to tiling");
     ok(U.doItPlan("layouts", {}) !== null, "offered before the layout is known");
 });
 

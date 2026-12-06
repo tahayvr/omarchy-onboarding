@@ -29,7 +29,9 @@ WORK=$(mktemp -d)
 STATE="$WORK/state.json"
 CLI=("$ROOT/bin/omarchy-onboarding" --state "$STATE")
 SAMPLE="Omarchy copies and pastes the same way everywhere" # Ui.CLIPBOARD_SAMPLE
-SELECTOR='^/bin/bash [^ ]*/omarchy-menu-select '
+
+# The default browser's window class, whichever it is.
+BROWSER_CLASS='^(chromium|google-chrome|brave-browser|brave-origin|microsoft-edge|firefox|zen)'
 
 terminal="" browser="" sample_terminal=""
 before_all=$(hyprctl -j clients | jq -c '[.[].address]')
@@ -90,7 +92,6 @@ close_own() {
 cleanup() {
   set +e
   omarchy-shell shell hide omarchy.menu >/dev/null 2>&1
-  pkill -f "$SELECTOR"
   "${CLI[@]}" dismiss >/dev/null 2>&1
   omarchy-shell shell hide tahayvr.onboarding >/dev/null 2>&1
   close_own "$browser"
@@ -150,7 +151,7 @@ setsid -f omarchy-launch-terminal >/dev/null 2>&1 </dev/null
 terminal=$(wait_window '^foot$' "$WS_A" "$before"); sleep 0.6
 before=$(hyprctl -j clients | jq -c '[.[].address]')
 setsid -f omarchy-launch-browser >/dev/null 2>&1 </dev/null
-browser=$(wait_window '^chromium$' "$WS_A" "$before"); sleep 1.5
+browser=$(wait_window "$BROWSER_CLASS" "$WS_A" "$before"); sleep 1.5
 require_active "$browser" "the browser"
 dispatch 'hl.dsp.layout("togglesplit")'; sleep 1.2
 direction=$(hyprctl -j clients | jq -r --arg t "$terminal" --arg b "$browser" '
@@ -159,13 +160,13 @@ direction=$(hyprctl -j clients | jq -r --arg t "$terminal" --arg b "$browser" '
 dispatch "hl.dsp.focus({ direction = '$direction' })"
 wait_step layouts
 
-say "Layouts: Super + L twice, Super + M and the dock, Super + L"
-omarchy-hyprland-workspace-layout-toggle; sleep 1.2 # scrolling
-omarchy-hyprland-workspace-layout-toggle; sleep 2   # floating; the first one reloads the config
+say "Layouts: Super + L, Super + M and the dock, Super + L twice"
+omarchy-hyprland-workspace-layout-toggle; sleep 2   # floating; it can reload the config
 omarchy-hyprland-window-minimize "$terminal"; sleep 1
 # What clicking it in the dock does: back to the workspace in front, focused.
 dispatch "hl.dsp.window.move({ workspace = '$WS_A', window = 'address:$terminal' })"
 dispatch "hl.dsp.focus({ window = 'address:$terminal' })"; sleep 0.8
+omarchy-hyprland-workspace-layout-toggle; sleep 1.2 # scrolling
 omarchy-hyprland-workspace-layout-toggle # tiling again
 wait_step window-controls
 
@@ -204,6 +205,11 @@ wait_step shortcuts
 printf '%s' "$saved_clipboard" | wl-copy >/dev/null 2>&1
 
 say "Shortcuts: Super + K, then Esc"
+# The key can't be sent, so say it was pressed as the overlay's own bind on
+# it would (bin/onboarding-binds watch), then open the list as it does.
+[[ $(hyprctl binds -j | jq '[.[] | select(.modmask == 64 and .key == "K" and .non_consuming)] | length') == 1 ]] ||
+  { echo "fail: the watch bind on Super + K is not set" >&2; exit 1; }
+omarchy-shell -q shell call tahayvr.onboarding pressed keybindings
 setsid -f omarchy-menu-keybindings >/dev/null 2>&1 </dev/null
 sleep 1.5
 omarchy-menu toggle # what Esc does to the list: the menu's layer closes

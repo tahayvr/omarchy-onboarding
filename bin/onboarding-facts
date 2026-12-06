@@ -6,10 +6,11 @@
 #   4. where the bar is: top, bottom, left or right
 #   5. the default coding agent's id, "none" when none is chosen, or empty
 #      when this Omarchy has no `omarchy default agent`
-#   6. that agent's name ("Claude"), or empty
-#   7. what `omarchy-default-agent` is doing, if it is running: "installing"
-#      for the terminal that installs an agent and then starts it (it lasts
-#      as long as that terminal), "busy" while one is being set, else empty
+#   6. what is setting an agent up, if anything: "installing" for a terminal
+#      that installs one or signs in to it (it lasts as long as that
+#      terminal) and for a sign-in the Agents panel started, "busy" while a
+#      default is being set, else empty
+#   7. the dock's visibility (always, first-app, hidden or off), or empty
 exec </dev/null
 
 nmcli networking connectivity 2>/dev/null || echo
@@ -21,22 +22,21 @@ jq -r '.bar.position // "top"' "$HOME/.config/omarchy/shell.json" 2>/dev/null ||
 if command -v omarchy-default-agent >/dev/null 2>&1; then
   agent=$(omarchy-default-agent 2>/dev/null) || agent=""
   echo "${agent:-none}"
-  # The agent's own name, from the menu's English labels (onboarding's copy is
-  # English only).
-  [[ -n $agent ]] && jq -r --arg key "setup.default.agent.$agent" '.[$key].label // empty' \
-    "${OMARCHY_PATH:-/usr/share/omarchy}/default/i18n/en/menu.json" 2>/dev/null || echo
 else
   echo
-  echo
 fi
-# Anchored, so only the script itself matches and not a shell or an editor
-# that happens to name it: the presentation wrapper runs the install as
-# `bash -c "omarchy-show-logo; <command>; ..."`, and the menu runs the script.
+# Anchored, so only the scripts themselves match and not a shell or an editor
+# that happens to name one: the presentation wrapper runs an install as
+# `bash -c "omarchy-show-logo; <command>; ..."`, and the Agents panel runs its
+# sign-in script directly.
 name=omarchy-default-agent
-if pgrep -f "^bash -c omarchy-show-logo; $name --install " >/dev/null 2>&1; then
+if pgrep -f "^bash -c omarchy-show-logo; (omarchy-install-ai-cli|$name --install) " >/dev/null 2>&1 \
+  || pgrep -f "^(/usr/bin/|/bin/)?bash [^ ]*omarchy-agent-account-add( |\$)" >/dev/null 2>&1; then
   echo installing
 elif pgrep -f "^(/usr/bin/|/bin/)?bash [^ ]*$name " >/dev/null 2>&1; then
   echo busy
 else
   echo
 fi
+# Super + M has nowhere to put a window when the dock is off.
+omarchy-dock visibility 2>/dev/null || echo

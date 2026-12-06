@@ -7,7 +7,7 @@
 # The onboarding runs inside the Omarchy shell as the tahayvr.onboarding
 # overlay plugin. This command summons it and reads its state file.
 #
-# Options:
+# Options, before or after the command:
 #   --state <path>   state file instead of ~/.local/state/omarchy/onboarding.json
 #                    (or OMARCHY_ONBOARDING_STATE); use it for testing
 #   --record <path>  with run: also save every observation, for replay tests
@@ -222,6 +222,11 @@ cmd_call() {
   [[ $out == ok || $1 == info || $out == "nothing to do" ]]
 }
 
+# Options are read wherever they stand, before or after the command: one
+# left unread after it (`run --state x`) once sent a test run to the real
+# state. Anything else is the command and its own arguments.
+STEP=""
+rest=()
 while (($#)); do
   case $1 in
     --state) STATE=${2:?--state needs a path}; shift 2 ;;
@@ -229,33 +234,50 @@ while (($#)); do
     --dry-run) DRY_RUN=true; shift ;;
     --live) LIVE=true; shift ;;
     --facts) FACTS=${2:?--facts needs JSON}; jq -e 'type == "object"' <<<"$FACTS" >/dev/null 2>&1 || die "--facts needs a JSON object"; shift 2 ;;
-    --step) shift; cmd_step "${1:-}"; exit ;;
+    --step) STEP=${2:?--step needs a step name (see: omarchy-onboarding steps)}; shift 2 ;;
     -h | --help) awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); print; next } NR > 2 && !/^$/ { exit } NR > 2' "$0"; exit ;;
-    *) break ;;
+    *) rest+=("$1"); shift ;;
   esac
 done
+set -- "${rest[@]}"
 
 # A test state means development: dry run unless --live says otherwise.
 [[ -n $STATE && $LIVE == false ]] && DRY_RUN=true
 
+# A command takes only the arguments it knows: a stray one is a mistake to
+# report, never to ignore.
+only() {
+  local allowed=$1 arg
+  shift
+  for arg in "$@"; do
+    [[ " $allowed " == *" $arg "* ]] || die "unexpected argument '$arg' (try --help)"
+  done
+}
+
+if [[ -n $STEP ]]; then
+  only "" "$@"
+  cmd_step "$STEP"
+  exit
+fi
+
 command=${1:-run}
 shift || true
 case $command in
-  run) cmd_run "$@" ;;
-  status) cmd_status "$@" ;;
-  reset) cmd_reset "$@" ;;
-  login) cmd_login "$@" ;;
-  install) cmd_install ;;
-  uninstall) cmd_uninstall ;;
-  steps) jq -r '.steps[] | "\(.id | . + (" " * (16 - length))) \(.title)"' "$DIR/steps.json" ;;
-  next | skip | dismiss | info | connect | update) cmd_call "$command" "" ;;
-  do-it) cmd_call doIt "" ;;
-  tutorial) cmd_call startTutorial "" ;;
-  close-welcome) cmd_call closeWelcome "" ;;
-  agent) cmd_call pickAgent "" ;;
-  keys) cmd_call showKeybindings "" ;;
-  come-back) cmd_call comeBack "" ;;
-  previous) cmd_call back "" ;;
-  redo) cmd_call redoOpen "" ;;
+  run) only "--only-skipped" "$@"; cmd_run "$@" ;;
+  status) only "--json" "$@"; cmd_status "$@" ;;
+  reset) only "--yes" "$@"; cmd_reset "$@" ;;
+  login) only "--decide" "$@"; cmd_login "$@" ;;
+  install) only "" "$@"; cmd_install ;;
+  uninstall) only "" "$@"; cmd_uninstall ;;
+  steps) only "" "$@"; jq -r '.steps[] | "\(.id | . + (" " * (16 - length))) \(.title)"' "$DIR/steps.json" ;;
+  next | skip | dismiss | info | connect | update) only "" "$@"; cmd_call "$command" "" ;;
+  do-it) only "" "$@"; cmd_call doIt "" ;;
+  tutorial) only "" "$@"; cmd_call startTutorial "" ;;
+  close-welcome) only "" "$@"; cmd_call closeWelcome "" ;;
+  agent) only "" "$@"; cmd_call pickAgent "" ;;
+  keys) only "" "$@"; cmd_call showKeybindings "" ;;
+  come-back) only "" "$@"; cmd_call comeBack "" ;;
+  previous) only "" "$@"; cmd_call back "" ;;
+  redo) only "" "$@"; cmd_call redoOpen "" ;;
   *) die "unknown command '$command' (try --help)" ;;
 esac

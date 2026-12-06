@@ -27,7 +27,7 @@ The tutorial's lessons sit in a corner card, so the shortcuts reach Hyprland whi
   <img src="docs/screenshots/finish.png" width="49%" alt="You're ready: the keys worth remembering">
 </p>
 
-Work in progress. The welcome checklist (Wi-Fi, Omarchy update, coding agent, keybindings) and the tutorial (Super key, menu, tiling, layouts and the dock, window controls, workspaces, clipboard, Super + K, theme, display) work end to end. It needs Omarchy 4.5 or later. `omarchy-onboarding install` adds the login line that starts it on first login; that path is tested by hand on a new machine. See `AGENTS.md` for the contracts with Omarchy and Hyprland and the traps found along the way.
+Work in progress. The welcome checklist (Wi-Fi, Omarchy update, coding agent, keybindings) and the tutorial (Super key, menu, tiling, layouts and the dock, window controls, workspaces, clipboard, Super + K, theme, display) work end to end. It needs Omarchy 4.6 or later. `omarchy-onboarding install` adds the login line that starts it on first login; that path is tested by hand on a new machine. See `AGENTS.md` for the contracts with Omarchy and Hyprland and the traps found along the way.
 
 ## Install for development
 
@@ -48,7 +48,7 @@ bin/omarchy-onboarding status              # where the flow is
 bin/omarchy-onboarding steps               # step names
 ```
 
-While developing, always pass `--state /tmp/onboarding-test.json` (or set `OMARCHY_ONBOARDING_STATE`) so the real state in `~/.local/state/omarchy/onboarding.json` is never touched. A test state also turns on `--dry-run`: the Omarchy update is logged instead of run, unless you add `--live`. With the overlay open, `tutorial`, `close-welcome`, `connect`, `update`, `agent` (the agent row), `keys`, `come-back` (the checklist's "come back" card), `previous` (the card's Back), `redo` (the finish screen's Do them now), `next`, `skip`, `dismiss`, `do-it` and `info` drive the flow by hand. `--facts '{"online":false}'`, `--facts '{"update":"available"}'` or `--facts '{"agent":""}'` (no agent chosen) shows the checklist's other states. A dry run still opens Omarchy's real agent picker, and a pick there is real.
+While developing, always pass `--state /tmp/onboarding-test.json` (or set `OMARCHY_ONBOARDING_STATE`) so the real state in `~/.local/state/omarchy/onboarding.json` is never touched. Options are read before or after the command, and an argument the command doesn't know is an error. A test state also turns on `--dry-run`: the Omarchy update is logged instead of run, unless you add `--live`. With the overlay open, `tutorial`, `close-welcome`, `connect`, `update`, `agent` (the agent row), `keys`, `come-back` (the checklist's "come back" card), `previous` (the card's Back), `redo` (the finish screen's Do them now), `next`, `skip`, `dismiss`, `do-it` and `info` drive the flow by hand. `--facts '{"online":false}'`, `--facts '{"update":"available"}'` or `--facts '{"agent":""}'` (no agent chosen) shows the checklist's other states. A dry run still opens Omarchy's real Agents panel, and whatever is set up there is real.
 
 ## Test
 
@@ -65,9 +65,9 @@ scripts/drive-drills.sh        # live: the whole tutorial through the real plugi
 
 ## Upstream
 
-Onboarding is built to ship with Omarchy. Until it does, `omarchy-onboarding install` adds its login line to your own `autostart.lua`, so Omarchy's first-run notices (keybindings, Wi-Fi, update, agent, and git and fingerprint where they apply) still appear alongside it on first login.
+Onboarding is built to ship with Omarchy. Until it does, `omarchy-onboarding install` adds its login line to your own `autostart.lua`, so Omarchy's first-run notices (theme, keybindings, Wi-Fi, agent, and fingerprint where they apply) still appear alongside it on first login.
 
 Shipping it upstream means two changes to Omarchy:
 
 - `default/hypr/autostart.lua` runs `omarchy-onboarding login` at every login, when it's installed. It decides whether to start, resume an unfinished run, or do nothing: after the first run, onboarding only comes back when you run `omarchy onboarding`.
-- `bin/omarchy-provision-first-run` skips the notices onboarding's welcome page covers when onboarding is installed: the keybindings one (`welcome.sh`) and, in `wifi.sh`, the Wi-Fi and update notices and the agent invitation (`setup-agent.hook`). `wifi.sh` can't be skipped whole: it also sends the fingerprint invitation, which onboarding doesn't cover yet, as it doesn't the git notice (`git.sh`).
+- `bin/omarchy-provision-first-run` skips the notices onboarding's welcome page covers when onboarding is installed: the theme and keybindings ones (`welcome.sh`) and, in `wifi.sh`, the Wi-Fi notice and the agent invitation (`setup-agent.hook`). `wifi.sh` can't be skipped whole: it also sends the fingerprint invitation, which onboarding doesn't cover yet.

@@ -24,18 +24,17 @@ Rectangle {
     Behavior on implicitHeight { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     Behavior on color { ColorAnimation { duration: Style.duration(160) } }
 
-    // The cap's lower edge, so it reads as a key rather than a tag.
-    Rectangle {
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 1 }
-        height: Math.max(2, Style.space(2))
-        radius: parent.radius
-        color: Qt.rgba(0, 0, 0, 0.25)
-    }
+    // Capitals and digits have nothing below the baseline, so a label centred
+    // by its line box sits high and leaves more room under it than over it.
+    // Centre the capitals themselves.
+    FontMetrics { id: metrics; font: text.font }
+    TextMetrics { id: capital; font: text.font; text: "X" }
+    readonly property real capitalCentre: metrics.ascent + capital.tightBoundingRect.y + capital.tightBoundingRect.height / 2
 
     Text {
         id: text
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: -1
+        anchors.verticalCenterOffset: Math.round(text.implicitHeight / 2 - cap.capitalCentre)
         text: cap.label
         color: cap.lit ? Commons.Color.background : cap.marked ? Commons.Color.accent : Commons.Color.foreground
         font.family: Style.font.family

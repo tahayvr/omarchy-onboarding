@@ -8,11 +8,11 @@ things without touching the real system.
 Onboarding is an Omarchy shell plugin (`tahayvr.onboarding`, kind `overlay`)
 inside the long-lived Quickshell process. There is no daemon and no compiled
 code, because Omarchy ships only bash and QML. Onboarding ships after Omarchy
-4.5 and needs it: no compatibility with 4.0.x is kept. Built against 4.5.0
-(Hyprland 0.56.2 with a Lua config, Quickshell 0.3.2, Qt 6.12). The `version` file in
+4.6 and needs it: no compatibility with 4.5 or earlier is kept. Built against 4.6.0
+(Hyprland 0.57.2 with a Lua config, Quickshell 0.3.2, Qt 6.12). The `version` file in
 `/usr/share/omarchy` wrongly says `4.0.0.alpha`, so read the version from
 `omarchy version`. Upstream is cloned at `upstream/omarchy` (gitignored), checked
-out at the `v4.5.0` tag, which matches the installed package file for file.
+out at the `v4.6.0` tag, which matches the installed package file for file.
 
 ## Layout
 
@@ -49,7 +49,10 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
 
 - **Never touch the real state** in `~/.local/state/omarchy/onboarding.json`
   or the `onboarding` marker in `~/.local/state/omarchy/done/`. Always pass
-  `--state /tmp/…` or set `OMARCHY_ONBOARDING_STATE`.
+  `--state /tmp/…` or set `OMARCHY_ONBOARDING_STATE`. The CLI reads options
+  before or after the command and rejects an argument it doesn't know: a
+  `--state` left unread after `run` once opened the real state. Before driving
+  an open overlay, check `info` says `"dryRun":true`.
 - **`--state` implies `--dry-run`.** In dry-run, the Omarchy update, the
   one system change onboarding runs, is logged instead of run. `--live` overrides this, so don't use
   it. This rule exists because a scripted "yes" against a non-dry test state
@@ -58,8 +61,10 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
   config, writes to `~/.ssh`.
   - Reversible actions are fine: panels, menus, launching apps, and changing
     the theme, as long as you switch it back.
-  - Changing the theme also changes the GTK icon theme. Restore it with
-    `omarchy-theme-set-gnome`.
+  - `omarchy theme set` with the earlier theme puts everything back,
+    Omarchy's app icons included (4.6 recolours them, Qt apps, and the boot
+    splash and login screen with the theme; the GTK icon theme is always
+    Adwaita now).
 - **System actions need an explicit confirmation in the UI** (`askConfirm`).
 - **First-login tests** run by hand on a new machine, never on the main
   account.
@@ -88,7 +93,7 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
     the foreground colour at 62% opacity.
   - Wrap every animation's duration in `Style.duration(ms)`, and stop looping
     ones on `Style.reduceMotion`: both follow `omarchy toggle animations`.
-- **Copy is English only.** 4.5 has a language setting (Setup > Language,
+- **Copy is English only.** Omarchy has a language setting (Setup > Region > Language,
   stored in `~/.config/omarchy/language`) and plugin catalogs
   (`Commons.Translations`, `docs/i18n.md`), which onboarding doesn't use yet.
   Never match on Omarchy's own user-facing text: menu titles and
@@ -140,14 +145,18 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
   (the main button), Ctrl + . (do it for me), Ctrl + Esc (pause), Ctrl + ,
   (back). Ctrl + Backspace was avoided: terminals use it. Each calls
   the overlay's `key()`, which acts only while that button is shown. A combo
-  the user has bound is left alone, and its button shows no key. A button's
+  the user has bound is left alone, and its button shows no key. Where the
+  layout types / or . only with Shift (German, French and some 25 more),
+  Hyprland never matches the key name, so the bind goes on the key in that
+  place (`code:61`, `code:60`) as Omarchy's own do (`default/hypr/keyboard.lua`),
+  and the chip shows what that key types. Only US was tried live. A button's
   chip shows the whole chord (Ctrl + /, Ctrl + Esc beside the ✕): a bare
   key read as plain Esc or /, and a sub-task on the same card may ask for
   plain Esc. Keys pressed one after the other are written with "then" in
   `steps.json` ("← + → then Enter"), never "+". Omarchy's
   own binds shown on a card (Display settings) are key caps beside the
   button, never the button's key. Keys the welcome checklist shows
-  (Super + Ctrl + N, Super + K) open the panel or list through Omarchy's own
+  (Super + Ctrl + N, Super + Ctrl + X, Super + K) open the panel or list through Omarchy's own
   binds; the card sees the layer open and steps aside.
 - **Card placement** is `Ui.coachPlacement` and depends on the step, its ticked
   sub-tasks and the bar position from `onboarding-facts`. The corner window
@@ -164,7 +173,12 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
   `hyprctl dispatch killactive` fails. Use, for example,
   `hl.dsp.window.close({ window = 'address:0x…' })`. Use `hyprctl eval` for
   config at runtime.
-  - Binds show as `__lua` in `hyprctl binds -j`, so match them by description.
+  - `hyprctl binds -j` can't say what a Lua bind runs (`HL.Dispatcher(exec_cmd)`,
+    `HL.Dispatcher(global)` or `function: 0x…` in 0.57, `__lua` in 0.56), so
+    match binds by description. Descriptions aren't translated.
+  - `hl.bind` returns a handle: `handle:remove()` takes away that one bind,
+    where `hl.unbind("KEYS")` takes every bind on the keys, Omarchy's too.
+    A `non_consuming` bind runs alongside the others on its keys.
   - "Do it for me" uses the Lua form, or the `omarchy-*` command behind a bind.
 - **Events** come from Quickshell's `Hyprland.rawEvent` (`name`, `data`).
   - `openwindow>>ADDR,WS,CLASS,TITLE`
@@ -207,13 +221,16 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
 
 - **Menu and Super + K** both open the `omarchy-menu` layer, which the
   `omarchy.menu` plugin maps afresh on every open, so each fires
-  `openlayer` / `closelayer>>omarchy-menu`. Super + Space goes through a
-  Hyprland global and starts no process. Super + K is told apart by an
-  `omarchy-menu-select` started within the last 2 s from a subshell of
-  `omarchy-menu-keybindings` (`bin/onboarding-keybindings-open`). Its prompt
-  is the list's translated title, so it's never matched. A running process
-  alone isn't proof, because it survives an external hide. Events queue
-  behind the probe.
+  `openlayer` / `closelayer>>omarchy-menu`. Both go through a Hyprland global
+  and start no process: since 4.6 the keybindings list is a mode of the menu
+  plugin (`omarchy-menu-keybindings` only toggles it, and its title is
+  translated). So Super + K is told apart by its key: while onboarding is
+  open, `bin/onboarding-binds watch` puts a second, non-consuming bind on
+  whatever the "Keybindings" bind is on, which calls the overlay's
+  `pressed("keybindings")`. The call and the layer event arrive in either
+  order, so a menu-layer open waits up to 250 ms for it, and events queue
+  behind that wait. Anything that opens the list without the key ("Do it for
+  me", `scripts/drive-drills.sh`) calls `pressed` first.
   - No IPC call exposes menu state.
 - **Theme picker:** Super + Ctrl + Shift + Space opens the menu's `theme`
   route, which summons the `omarchy.image-picker` overlay with its themes
@@ -221,26 +238,31 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
   `omarchy-menu toggle theme` does the same. The step compares
   `omarchy theme current` (a display name, "Tokyo Night") against its value
   at the step's start. Esc in the picker changes nothing.
-- **Workspace layouts (4.5):** each workspace tiles (`dwindle`), scrolls or
-  floats. Super + L cycles dwindle → scrolling → floating
-  (`omarchy-hyprland-workspace-layout-toggle`, the focused workspace only),
-  Super + Alt + L goes back, and the default for new workspaces is a setting
+- **Workspace layouts:** each workspace tiles (`dwindle`), floats or
+  scrolls. Super + L cycles dwindle → floating → scrolling since 4.6 (4.5
+  went scrolling first), `omarchy-hyprland-workspace-layout-toggle` on the
+  focused workspace only; it also takes a layout by name. Super + Alt + L
+  goes back, and the default for new workspaces is a setting
   (`omarchy-hyprland-workspace-layout-default`).
   - `omarchy-hyprland-workspace-layout-current [ID]` reads it. Floating isn't
     a Hyprland layout, so it comes from
     `~/.local/state/omarchy/workspace-layouts/ID.lua`, written for any layout
     but the default. No event says the layout changed: the layouts drill
     polls it.
-  - Floating floats every window (`changefloatingmode` for each), and the
-    first floating workspace of a session reloads the config for titlebars.
-  - Floating workspaces show the dock. Super + M
-    (`omarchy-hyprland-window-minimize`) works only there: the window moves to
-    `special:minimized`, and a click in the dock moves it back.
+  - Floating floats every window (`changefloatingmode` for each), and a
+    session whose config predates the titlebar plugin reloads the config.
+  - Every workspace has the dock since 4.6 (`omarchy dock visibility`:
+    `first-app` by default, which hides it once the workspace has a window,
+    until the pointer is at its edge). Super + M
+    (`omarchy-hyprland-window-minimize`) works on any layout: the window
+    moves to `special:minimized`, and a click in the dock moves it back.
+    With the dock `off` it does nothing, so the layouts step drops its
+    minimize sub-task (`Ui.stepSubtasks`, `bin/onboarding-facts`).
   - The tiling and window-controls lessons need tiling. If the workspace a
     tiling or layouts step begins on isn't, `bin/onboarding-workspace-layout`
     tiles it the way the toggle would, and puts the user's layout back when
     onboarding closes.
-- **Per-monitor workspaces (4.5):** each monitor has workspaces 1–10, the
+- **Per-monitor workspaces:** each monitor has workspaces 1–10, the
   second numbered 11–20 and so on, and the bar labels them 1–10. Super + N
   goes to the Nth of the focused monitor's block.
 - **Network:**
@@ -251,21 +273,25 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
   - Panels only open if their widget is in the bar.
 - **Agents:**
   - Omarchy ships no default agent. `omarchy default agent` prints the
-    chosen one's id (from `~/.config/omarchy/defaults/agent`) or nothing.
-  - `omarchy menu summon setup.default.agent` opens the picker, a route of
-    the `omarchy-menu` layer. A pick runs `omarchy-default-agent <id>`: an
-    agent that isn't installed gets
-    `omarchy-launch-floating-terminal-with-presentation omarchy-default-agent
-    --install <id>`, which installs it, writes the default and then starts
-    the agent in that same terminal; an installed one is written and started
-    in a terminal of its own. The default is only written once the install
-    is through.
-  - `bin/onboarding-facts` tells these apart by anchored `pgrep -f`
-    patterns. A loose pattern also matches any shell whose command line
-    names the script, your own test command included.
-  - The welcome row's picker is real even in a dry run: never pick in it
-    while testing. Pin the row with `--facts '{"agent":""}'`, open it, and
-    close it with Esc.
+    chosen one's id (from `~/.config/omarchy/defaults/agent`) or nothing;
+    `local` is a local model.
+  - Since 4.6 an agent is set up in the Agents panel, a bar panel (layer
+    `omarchy-keyboard-panel`, Super + Ctrl + X, `omarchy-shell omarchy.agents
+    open`, which is what the first-run invitation runs). The menu's
+    `setup.default.agent` route is gone. With no agent yet the panel opens on
+    its setup, and the first one signed in becomes the default.
+  - Most sign-ins run inside the panel (`omarchy-agent-account-add`) and can
+    outlive it: the browser taking focus closes the panel. Some open a
+    terminal (`omarchy-launch-floating-terminal-with-presentation
+    'omarchy-install-ai-cli …'`). `bin/onboarding-facts` reports either as
+    "installing", by anchored `pgrep -f` patterns. A loose pattern also
+    matches any shell whose command line names the script, your own test
+    command included.
+  - The agents' names are a table in `lib/Ui.js` (`agentName`), copied from
+    `omarchy-default-agent`: the menu labels they were read from are gone.
+  - The welcome row's panel is real even in a dry run: never set anything up
+    in it while testing. Pin the row with `--facts '{"agent":""}'`, open it,
+    and close it with Esc. That path wasn't driven live after the 4.6 move.
 - **Updates:**
   - `omarchy update available` exits 0 when an update exists. It is
     network-bound and has no state file, so run it async.
@@ -273,9 +299,11 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
     Launch it with
     `omarchy-launch-floating-terminal-with-presentation omarchy-update`.
 - **Bindings differ per machine.** Read them live rather than hardcoding apps.
-  - Super + / scales up and Super + Alt + / scales down.
+  - Super + / scales up and Super + Alt + / scales down. On layouts that
+    type / with Shift, Omarchy binds the key in that place, so the display
+    step's "Super + /" names the wrong key there (not handled yet).
   - Super + L cycles the workspace layout (see above).
-  - 4.5.0 final rebound several chords after rc1: Network is Super + Ctrl + N
+  - Still true in 4.6.0: Network is Super + Ctrl + N
     (Super + Ctrl + W is now the background switcher), the theme picker also
     answers Super + Ctrl + T, and the night light has no bind at all: it's in
     the toggle menu (Super + Ctrl + O) or `omarchy toggle nightlight`. The
@@ -284,13 +312,10 @@ out at the `v4.5.0` tag, which matches the installed package file for file.
 - **First run:** `autostart.lua` runs `omarchy-provision-first-run`, gated by
   `omarchy-done check first-run-user`.
   - Markers are empty files in `~/.local/state/omarchy/done/`.
-  - First-run sends the welcome and git-setup notices, then, detached and once
-    online, the agent and fingerprint invites (both called from `wifi.sh`)
-    and the update notice. Since
-    4.5.0 the update notice only goes out when `checkupdates` finds something,
-    so a fresh install may get no update toast; the Wi-Fi notice goes out
-    only when `nm-online` fails. Nothing is installed as a post-update hook
-    any more.
+  - First-run sends the theme and keybindings notices (`welcome.sh`), then,
+    detached and once online, the agent and fingerprint invites (both called
+    from `wifi.sh`); the Wi-Fi notice goes out only when `nm-online` fails.
+    4.6 dropped the git and update notices from first run.
 - **Missing commands:** `bin/onboarding-check` checks every `requires` against
   `omarchy commands --json --all` and `command -v`. A missing one auto-skips
   its step with a log line.

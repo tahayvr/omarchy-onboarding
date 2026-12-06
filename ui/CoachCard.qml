@@ -12,6 +12,8 @@ Rectangle {
 
     property var host
     property var step: null
+    // The step's sub-tasks as listed (Ui.stepSubtasks).
+    property var subtasks: []
     property var ticked: ({})
     property int hint: 0
 
@@ -29,8 +31,8 @@ Rectangle {
 
     function measure() {
         var m = 0;
-        for (var i = 0; i < subtasks.count; i++) {
-            var it = subtasks.itemAt(i);
+        for (var i = 0; i < subtaskRows.count; i++) {
+            var it = subtaskRows.itemAt(i);
             if (it) m = Math.max(m, it.capsWidth);
         }
         capsNeed = m;
@@ -63,8 +65,8 @@ Rectangle {
             width: parent.width
             spacing: Style.space(12)
             Repeater {
-                id: subtasks
-                model: card.step && card.step.subtasks ? card.step.subtasks : []
+                id: subtaskRows
+                model: card.subtasks
                 onCountChanged: card.measure()
                 onItemAdded: card.measure()
                 delegate: Subtask {

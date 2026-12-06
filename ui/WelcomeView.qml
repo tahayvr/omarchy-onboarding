@@ -37,8 +37,8 @@ FocusScope {
         }
     }
 
-    // The row the plain key presses: U the update row (or its Try again),
-    // A the agent row. Null for none.
+    // The row the plain key presses: U the update row (or its Try again).
+    // Null for none.
     function rowForKey(key) {
         for (var i = 0; i < rows.length; i++)
             if (rows[i].key && (rows[i].action !== "" || rows[i].clickable) && Qt["Key_" + rows[i].key] === key) return rows[i];
@@ -52,7 +52,7 @@ FocusScope {
 
     Component.onCompleted: Qt.callLater(function () { yesButton.forceActiveFocus(); })
     // On the welcome page Esc is the same as "Exit": no confirmation.
-    // Y is "Teach me"; U is the update row and A the agent row. The
+    // Y is "Teach me" and U the update row. The
     // buttons only take Return, Enter and Space, so these reach here whichever
     // button has focus.
     Keys.onEscapePressed: view.host.closeWelcome()
@@ -180,13 +180,26 @@ FocusScope {
                         id: texts
                         anchors { left: mark.right; leftMargin: Style.space(16); right: actions.left; rightMargin: Style.space(14); verticalCenter: parent.verticalCenter }
                         spacing: Style.space(2)
-                        Text {
+                        // The title, and a version after it where the
+                        // row has one, which wraps below a long title.
+                        Flow {
                             width: parent.width
-                            text: row.modelData.title
-                            wrapMode: Text.Wrap
-                            color: Commons.Color.foreground
-                            font.family: Style.font.family
-                            font.pixelSize: Style.font.title
+                            spacing: Style.space(10)
+                            Text {
+                                width: Math.min(implicitWidth, parent.width)
+                                text: row.modelData.title
+                                wrapMode: Text.Wrap
+                                color: Commons.Color.foreground
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.title
+                            }
+                            Text {
+                                visible: text !== ""
+                                text: row.modelData.version || ""
+                                color: view.secondary
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.title
+                            }
                         }
                         Text {
                             width: parent.width
@@ -214,7 +227,7 @@ FocusScope {
                         }
                         KeyCaps {
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: !!row.modelData.keys && !row.modelData.done
+                            visible: !!row.modelData.keys
                             keys: row.modelData.keys || ""
                         }
                         Button {

@@ -34,7 +34,7 @@ import "lib/Ui.js" as Ui
 //                with none chosen and {"agent": "claude"} with one
 //
 // Calls (omarchy-shell shell call <id> <fn> <arg>): from the CLI,
-// startTutorial, closeWelcome, connect, update, pickAgent, showKeybindings, comeBack,
+// startTutorial, closeWelcome, connect, update, pickAgent, showKeybindings, pressed, comeBack,
 // next, skip, back, redoOpen, dismiss, doIt, info; key, from the tutorial's
 // Hyprland binds (bin/onboarding-binds); pastedInTerminal, from the clipboard
 // step's terminal (bin/onboarding-clipboard-sample).
@@ -58,6 +58,9 @@ Item {
     property string defaultBrowser: ""
     // Where Omarchy's bar is (shell.json), for the workspaces card.
     property string barPosition: "top"
+    // `omarchy dock visibility`: with the dock off, Super + M does nothing
+    // and the layouts step asks for no minimize.
+    property string dock: ""
     property string error: ""
     property var pendingPayload: null
 
@@ -99,13 +102,20 @@ Item {
     // The default coding agent: its id, "" when none is chosen, null when
     // this Omarchy has none to choose; and its name.
     property var agent: null
-    property string agentName: ""
+    readonly property string agentName: Ui.agentName(agent)
+    // Omarchy's version and the agent's, for their rows; "" until read.
+    property string omarchyVersion: ""
+    property string agentVersion: ""
+    onAgentChanged: readVersions()
     // While the checklist is away for the agent row: the picker is still
     // open, the terminal that installs the agent and then starts it is up,
     // and whether it ever was.
     property bool agentMenuOpen: false
     property bool agentBusy: false
     property bool agentWasBusy: false
+    // A panel the checklist stepped aside for has closed; the next reading
+    // of the facts says whether to come back.
+    property bool panelClosed: false
     // What the checklist stepped aside for: "", "wifi", "update", "agent",
     // "keys", "menu" or "panel".
     property string away: ""
@@ -114,7 +124,9 @@ Item {
         ssid: ssid,
         update: updating ? "updating" : updateStatus,
         agent: agent,
-        agentName: agentName
+        agentName: agentName,
+        version: omarchyVersion,
+        agentVersion: agentVersion
     })
     readonly property string agentAwayLine: Ui.agentAwayLine({ agent: agent, agentName: agentName,
                                                                menuOpen: agentMenuOpen, busy: agentBusy })
@@ -136,10 +148,40 @@ Item {
 
     property var doItQueue: []
 
-    // Observations wait here while the keybindings probe runs, so the
-    // probe's answer reaches the drills before the layer event it belongs to.
+    // Observations wait here while a menu-layer open is told apart (the menu,
+    // or the keybindings list), so the answer reaches the drills before the
+    // layer event it belongs to.
     property var queue: []
     property bool probing: false
+    // The keybindings list is the menu's own layer and starts no process, so
+    // it is known by its key: a second, non-consuming bind on it
+    // (bin/onboarding-binds watch) calls pressed(). The press and the layer
+    // event arrive in either order, a moment apart.
+    property double keybindingsPressedAt: 0
+    readonly property int keybindingsWindow: 1000
+    function keybindingsJustPressed() {
+        var recent = Date.now() - keybindingsPressedAt < keybindingsWindow;
+        keybindingsPressedAt = 0;
+        return recent;
+    }
+    function pressed(what) {
+        if (String(what) !== "keybindings") return "unknown";
+        keybindingsPressedAt = Date.now();
+        if (keybindingsWait.running) {
+            keybindingsWait.stop();
+            keybindingsWait.triggered();
+        }
+        if (welcomeMenuWait.running) {
+            welcomeMenuWait.stop();
+            welcomeMenuWait.triggered();
+        }
+        return "ok";
+    }
+    readonly property bool watchWanted: opened && flow !== null
+    onWatchWantedChanged: setWatch()
+    function setWatch() {
+        Quickshell.execDetached([pluginDir + "/bin/onboarding-binds", "watch", watchWanted ? "on" : "off"]);
+    }
     property var lastClients: null
 
     property string recordPath: ""
@@ -155,7 +197,8 @@ Item {
     // tutorialKeys has the label of each one bound: none for a combo the user
     // has bound to something else.
     // Each is Ctrl + the key, and a button's chip says the whole chord
-    // (Ui.tutorialChord).
+    // (Ui.tutorialChord). Where the layout types / or . only with Shift, the
+    // bind is on the key in that place and the script names what it types.
     readonly property var tutorialKeyLabels: ({ skip: "/", primary: "\u21b5", doit: ".", pause: "Esc", back: "," })
     readonly property bool tutorialKeysWanted: opened && flow !== null && step !== null
                                                && step.id !== "welcome" && step.id !== "finish"
@@ -177,7 +220,10 @@ Item {
         binder.command = [pluginDir + "/bin/onboarding-binds", "on"];
         binder.running = true;
     }
-    Component.onDestruction: Quickshell.execDetached([pluginDir + "/bin/onboarding-binds", "off"])
+    Component.onDestruction: {
+        Quickshell.execDetached([pluginDir + "/bin/onboarding-binds", "off"]);
+        Quickshell.execDetached([pluginDir + "/bin/onboarding-binds", "watch", "off"]);
+    }
 
     // "Do it for me" is offered after a minute without progress, where a step has one.
     readonly property bool canDoIt: !!step && hint > 1 && (step.id === "super-key"
@@ -262,7 +308,6 @@ Item {
         updateStatus = "";
         updating = false;
         agent = null;
-        agentName = "";
         agentMenuOpen = false;
         agentBusy = false;
         recordLines = [];
@@ -305,6 +350,7 @@ Item {
     function logLoaded(exitCode, text) {
         var lines = exitCode === 0 ? String(text).split("\n").filter(function (l) { return l !== ""; }) : [];
         logLines = lines.slice(Math.max(0, lines.length - 2000));
+        readVersions();
         factsProbe.running = true;
     }
 
@@ -477,8 +523,12 @@ Item {
     function openLink() {
         var link = step && step.link;
         if (!link || !link.url) return "no link";
-        log("open " + link.url);
-        Quickshell.execDetached(["omarchy-launch-webapp", String(link.url)]);
+        log("open " + (link.command || link.url));
+        // The link's own command where this Omarchy has it (the manual opens
+        // in the user's language), else its page as a web app.
+        Quickshell.execDetached(["sh", "-c",
+            'if [ -n "$1" ] && command -v "$1" >/dev/null 2>&1; then exec "$1"; else exec omarchy-launch-webapp "$2"; fi',
+            "sh", String(link.command || ""), String(link.url)]);
         if (step.id === "finish") next();
         return "ok";
     }
@@ -565,7 +615,8 @@ Item {
     // comes back once the machine is online.
     function connect() {
         openPanel("omarchy.network");
-        away = "wifi";
+        // Already online, it is a panel like any other: back when it closes.
+        away = facts.online === true ? "panel" : "wifi";
         return "ok";
     }
 
@@ -598,14 +649,15 @@ Item {
         updateCheck.running = true;
     }
 
-    // The coding agent: Omarchy's own picker (Setup > Defaults > Agent) does
-    // the work. Choosing one that isn't installed opens a terminal that
-    // installs it and then starts it, so the checklist stays aside until that
-    // terminal closes. One already installed starts in a terminal of its own,
-    // and the checklist waits for "Back to the checklist".
+    // The coding agent: Omarchy's Agents panel does the work (the same one
+    // its first-run invitation and Super + Ctrl + X open). With no agent yet
+    // it opens on its setup: a subscription to sign in to, a key, or a local
+    // model, and the first one set up becomes the default. A sign-in can
+    // outlive the panel (the browser takes focus), and some open a terminal,
+    // so the checklist stays aside until that is over.
     function pickAgent() {
-        if (agent !== "" || facts.online !== true) return "not now";
-        Quickshell.execDetached(["omarchy", "menu", "summon", "setup.default.agent"]);
+        if (agent === null || facts.online !== true) return "not now";
+        agentPanel.running = true;
         away = "agent";
         agentMenuOpen = true;
         agentBusy = false;
@@ -614,22 +666,38 @@ Item {
         return "ok";
     }
 
+    // The versions the rows show, read again whenever the agent changes
+    // (an update ends in a new shell, so Omarchy's is read then too).
+    function readVersions() {
+        agentVersion = "";
+        versionsProbe.running = false;
+        versionsProbe.command = [pluginDir + "/bin/onboarding-versions", agent || ""];
+        versionsProbe.running = true;
+    }
+
     // The facts' agent lines, read every 2 s on the welcome screen and faster
-    // once the picker has closed.
-    function agentRead(idLine, nameLine, doingLine) {
+    // once the panel has closed.
+    function agentRead(idLine, doingLine) {
         var doing = String(doingLine || "").trim();
         if (factsOverride.agent === undefined) {
             var id = Drills.parseAgent(idLine);
             if (id !== agent) log("agent: " + (id === null ? "not offered" : id || "none"));
-            agentName = String(nameLine || "").trim();
             agent = id;
+        }
+        // A panel opened by its key may have been the Agents panel, and a
+        // sign-in started there goes on after it closes.
+        if (away === "panel" && panelClosed) {
+            panelClosed = false;
+            if (doing !== "installing") return comeBack();
+            away = "agent";
+            agentMenuOpen = false;
         }
         if (away !== "agent" || agentMenuOpen) return;
         agentBusy = doing === "installing";
         if (agentBusy) agentWasBusy = true;
-        // Back by itself when nothing was picked, or when the terminal that
-        // installed the agent has closed. Not while the pick is being set.
-        else if (doing === "" && (!agent || agentWasBusy)) comeBack();
+        // Back by itself once the panel has closed and nothing is still
+        // setting an agent up. Not while a default is being set.
+        else if (doing === "") comeBack();
     }
 
     function showKeybindings() {
@@ -650,17 +718,27 @@ Item {
                 away = facts.online === true ? "panel" : "wifi";
                 log("stepped aside for a panel");
             } else if (name === "openlayer" && data === Drills.MENU_LAYER) {
-                // The list and the menu share a layer; the probe tells them apart.
-                if (!welcomeMenuProbe.running) welcomeMenuProbe.running = true;
+                // The list and the menu share a layer; the key tells them apart.
+                if (keybindingsJustPressed()) welcomeAside(true);
+                else welcomeMenuWait.restart();
             }
-        } else if ((away === "wifi" || away === "panel") && name === "closelayer" && data === panelLayer) {
+        } else if (away === "wifi" && name === "closelayer" && data === panelLayer) {
             comeBack();
+        } else if (away === "panel" && name === "closelayer" && data === panelLayer) {
+            // Back once the facts say no agent is being set up.
+            panelClosed = true;
+            connectionProbe.running = true;
         } else if ((away === "keys" || away === "menu") && name === "closelayer" && data === Drills.MENU_LAYER) {
             comeBack();
-        } else if (away === "agent" && name === "closelayer" && data === Drills.MENU_LAYER) {
-            // What was picked, if anything, shows in the next readings.
+        } else if (away === "agent" && name === "closelayer" && data === panelLayer) {
+            // What was set up, if anything, shows in the next readings.
             agentMenuOpen = false;
         }
+    }
+    function welcomeAside(keybindings) {
+        if (!step || step.id !== "welcome" || away !== "") return;
+        away = keybindings ? "keys" : "menu";
+        log("stepped aside for the " + (keybindings ? "keybindings list" : "menu"));
     }
     // A dialog over the welcome card (an update confirmation) keeps it.
     function centeredBusy() { return confirm !== null || pausing || error !== ""; }
@@ -668,6 +746,7 @@ Item {
     // The corner card's "Back to the checklist".
     function comeBack() {
         away = "";
+        panelClosed = false;
         agentMenuOpen = false;
         agentBusy = false;
         resetIdle();
@@ -693,7 +772,7 @@ Item {
             windows: drillWindows,
             workspace: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1,
             home: drillHome,
-            layout: drill && drill.layouts ? drill.layouts() : null
+            layout: drill && drill.layouts ? Object.assign({ dock: dock !== "off" }, drill.layouts()) : null
         });
         if (!plan) return "nothing to do";
         log("do it for me: " + step.id + " " + JSON.stringify(plan));
@@ -843,7 +922,8 @@ Item {
             return;
         }
         if (drill && drill.step === id) return;
-        drill = Drills.create(id, { defaultBrowser: defaultBrowser, browser: drillWindows.browser || null });
+        drill = Drills.create(id, { defaultBrowser: defaultBrowser, browser: drillWindows.browser || null,
+                                    dock: dock !== "off" });
         drillHome = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1;
         ticked = {};
         lastClients = null;
@@ -864,8 +944,12 @@ Item {
             var item = q.shift();
             queue = q;
             if (item.probe) {
+                if (keybindingsJustPressed()) {
+                    observe({ kind: "keybindings", open: true });
+                    continue;
+                }
                 probing = true;
-                keybindingsProbe.running = true;
+                keybindingsWait.restart();
                 return;
             }
             observe(item);
@@ -982,13 +1066,33 @@ Item {
         onExited: function (exitCode) { root.logLoaded(exitCode, logText.text); }
     }
 
+    // How long a menu-layer open waits for the keybindings key's call before
+    // it counts as the menu.
+    Timer {
+        id: welcomeMenuWait
+        interval: 250
+        onTriggered: root.welcomeAside(root.keybindingsJustPressed())
+    }
+
+    Timer {
+        id: keybindingsWait
+        interval: 250
+        onTriggered: {
+            root.probing = false;
+            root.observe({ kind: "keybindings", open: root.keybindingsJustPressed() });
+            root.drain();
+        }
+    }
+
+    // Opens the Agents panel. It has no panel to open when its widget is
+    // off the bar (omarchy plugin disable omarchy.agents).
     Process {
-        id: welcomeMenuProbe
-        command: [root.pluginDir + "/bin/onboarding-keybindings-open"]
+        id: agentPanel
+        command: ["omarchy-shell", "omarchy.agents", "open"]
         onExited: function (exitCode) {
-            if (!root.step || root.step.id !== "welcome" || root.away !== "") return;
-            root.away = exitCode === 0 ? "keys" : "menu";
-            root.log("stepped aside for the " + (exitCode === 0 ? "keybindings list" : "menu"));
+            if (exitCode === 0 || root.away !== "agent") return;
+            root.log("the Agents panel didn't open (" + exitCode + ")");
+            root.comeBack();
         }
     }
 
@@ -998,8 +1102,9 @@ Item {
             onStreamFinished: {
                 var keys = {};
                 if (root.tutorialKeysWanted) {
-                    String(text).split("\n").forEach(function (a) {
-                        if (root.tutorialKeyLabels[a]) keys[a] = root.tutorialKeyLabels[a];
+                    String(text).split("\n").forEach(function (line) {
+                        var parts = line.split("\t"), a = parts[0];
+                        if (root.tutorialKeyLabels[a]) keys[a] = parts[1] || root.tutorialKeyLabels[a];
                     });
                     Object.keys(root.tutorialKeyLabels).forEach(function (a) {
                         if (!keys[a]) root.log("key not bound: Ctrl + " + root.tutorialKeyLabels[a] + " is taken");
@@ -1020,13 +1125,9 @@ Item {
                 root.defaultBrowser = String(lines[1] || "").trim();
                 root.ssid = String(lines[2] || "").trim();
                 root.barPosition = String(lines[3] || "top").trim();
-                if (root.factsOverride.agent !== undefined) {
-                    root.agent = String(root.factsOverride.agent);
-                    root.agentName = "";
-                } else {
-                    root.agent = Drills.parseAgent(lines[4]);
-                    root.agentName = String(lines[5] || "").trim();
-                }
+                root.dock = String(lines[6] || "").trim();
+                root.agent = root.factsOverride.agent !== undefined ? String(root.factsOverride.agent)
+                                                                    : Drills.parseAgent(lines[4]);
                 // Then check that every command a step needs exists.
                 checkProbe.command = [root.pluginDir + "/bin/onboarding-check"].concat(Engine.allRequirements(root.steps));
                 checkProbe.running = true;
@@ -1077,7 +1178,7 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: {
                 var lines = String(text || "").split("\n");
-                root.agentRead(lines[4], lines[5], lines[6]);
+                root.agentRead(lines[4], lines[5]);
                 // Tests pin the connection, e.g. {"online": false}.
                 if (root.factsOverride.online !== undefined) return;
                 var online = Drills.parseConnectivity(lines[0]);
@@ -1090,6 +1191,17 @@ Item {
                     if (root.away === "wifi") root.away = "";
                     root.checkForUpdate();
                 }
+            }
+        }
+    }
+
+    Process {
+        id: versionsProbe
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var lines = String(text || "").split("\n");
+                root.omarchyVersion = String(lines[0] || "").trim();
+                root.agentVersion = String(lines[1] || "").trim();
             }
         }
     }
@@ -1195,16 +1307,6 @@ Item {
         }
     }
 
-    Process {
-        id: keybindingsProbe
-        command: [root.pluginDir + "/bin/onboarding-keybindings-open"]
-        onExited: function (exitCode) {
-            root.probing = false;
-            root.observe({ kind: "keybindings", open: exitCode === 0 });
-            root.drain();
-        }
-    }
-
     // Super + J sends no event, so the tiling and window-controls drills watch
     // window positions (and --record logs them).
     Timer {
@@ -1294,6 +1396,7 @@ Item {
                 root.welcomeLayer(name, data);
                 return;
             }
+            if (name === "closelayer" && data === Drills.MENU_LAYER) root.keybindingsPressedAt = 0;
             root.enqueue({ kind: "hypr", line: String(event.name) + ">>" + String(event.data) });
         }
     }
@@ -1316,6 +1419,7 @@ Item {
         onTriggered: {
             root.keepCornerCardOnTop();
             if (root.tutorialKeysWanted) root.setTutorialKeys();
+            if (root.watchWanted) root.setWatch();
         }
     }
 
@@ -1431,7 +1535,7 @@ Item {
 
     Component {
         id: coachCard
-        CoachCard { host: root; step: root.step; ticked: root.ticked; hint: root.hint }
+        CoachCard { host: root; step: root.step; subtasks: Ui.stepSubtasks(root.step, root.dock); ticked: root.ticked; hint: root.hint }
     }
 
     Component {

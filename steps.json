@@ -93,27 +93,27 @@
       "number": 4,
       "phase": 1,
       "title": "Tile, scroll or float",
-      "screen": "Every workspace can tile, scroll sideways, or float like a classic desktop. Floating ones get a dock to minimize windows to.",
-      "done_when": "The workspace went through scrolling and floating, a window was minimized and brought back, and the layout is back where it began.",
+      "screen": "Every workspace can tile, float like a classic desktop, or scroll sideways.",
+      "done_when": "The workspace went through floating and scrolling, a window was minimized and brought back, and the layout is back where it began.",
       "requires": [
         "omarchy-hyprland-workspace-layout-toggle",
         "omarchy-hyprland-window-minimize"
       ],
       "subtasks": [
         {
-          "id": "scrolling",
-          "label": "Switch to scrolling",
-          "keys": "Super + L"
-        },
-        {
           "id": "floating",
-          "label": "Once more for floating",
+          "label": "Switch to floating",
           "keys": "Super + L"
         },
         {
           "id": "minimize",
           "label": "Minimize a window, then click it in the dock",
           "keys": "Super + M"
+        },
+        {
+          "id": "scrolling",
+          "label": "Once more for scrolling",
+          "keys": "Super + L"
         },
         {
           "id": "back",
@@ -287,7 +287,8 @@
       "link": {
         "text": "Want to go deeper? The Omarchy manual covers everything, and it's in the menu under Learn too.",
         "label": "Open the manual",
-        "url": "https://omarchy.org/manual/"
+        "url": "https://omarchy.org/manual/",
+        "command": "omarchy-launch-manual"
       }
     }
   ]
