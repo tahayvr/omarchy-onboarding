@@ -31,7 +31,8 @@ import "lib/Ui.js" as Ui
 //   facts        pin facts, for testing: {"online": false} keeps the checklist
 //                offline whatever the network says, {"update": "available"}
 //                pins the update check, {"agent": ""} shows the agent row
-//                with none chosen and {"agent": "claude"} with one
+//                with none chosen and {"agent": "claude"} with one;
+//                {"online": true, "ssid": "Home"} names the network
 //
 // Calls (omarchy-shell shell call <id> <fn> <arg>): from the CLI,
 // startTutorial, closeWelcome, connect, update, pickAgent, showKeybindings, pressed, comeBack,
@@ -1123,7 +1124,7 @@ Item {
                 var lines = String(text || "").split("\n");
                 root.facts = { online: Drills.parseConnectivity(lines[0]), missing: [] };
                 root.defaultBrowser = String(lines[1] || "").trim();
-                root.ssid = String(lines[2] || "").trim();
+                root.ssid = root.factsOverride.ssid !== undefined ? String(root.factsOverride.ssid) : String(lines[2] || "").trim();
                 root.barPosition = String(lines[3] || "top").trim();
                 root.dock = String(lines[6] || "").trim();
                 root.agent = root.factsOverride.agent !== undefined ? String(root.factsOverride.agent)
